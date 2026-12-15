@@ -1,0 +1,6 @@
+{
+  "name": "ClearLedger",
+  "description": "A clean, interactive personal expense tracker with category budgets, monthly spending analytics, and real-time cloud sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

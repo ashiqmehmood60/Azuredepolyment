@@ -1,0 +1,189 @@
+{
+  "entities": {
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "Private user account preferences, currency setting, and monthly spending target.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown in the workspace sidebar.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Owner email address (strictly private to owner).",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "currency": {
+          "type": "string",
+          "description": "Preferred ISO currency code.",
+          "enum": ["USD", "EUR", "GBP", "CAD", "AUD", "JPY", "INR"]
+        },
+        "monthlyBudget": {
+          "type": "number",
+          "description": "Overall monthly budget limit."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "email",
+        "currency",
+        "monthlyBudget",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "An individual expense entry recorded by the user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the expense owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Short description or merchant name for the expense.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "amount": {
+          "type": "number",
+          "description": "Expense monetary value (strictly positive)."
+        },
+        "category": {
+          "type": "string",
+          "description": "Spending category.",
+          "enum": [
+            "Housing",
+            "Food & Dining",
+            "Transport",
+            "Utilities",
+            "Healthcare",
+            "Entertainment",
+            "Shopping",
+            "Subscriptions",
+            "Other"
+          ]
+        },
+        "date": {
+          "type": "string",
+          "description": "Expense date in YYYY-MM-DD format.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "description": "Payment instrument used.",
+          "enum": ["Card", "Cash", "Bank Transfer", "Digital Wallet"]
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional user notes for the transaction.",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "amount",
+        "category",
+        "date",
+        "paymentMethod",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CategoryBudget": {
+      "title": "CategoryBudget",
+      "description": "Monthly spending cap for a specific expense category.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the budget owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "description": "Target expense category.",
+          "enum": [
+            "Housing",
+            "Food & Dining",
+            "Transport",
+            "Utilities",
+            "Healthcare",
+            "Entertainment",
+            "Shopping",
+            "Subscriptions",
+            "Other"
+          ]
+        },
+        "limitAmount": {
+          "type": "number",
+          "description": "Monthly category cap amount."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp."
+        }
+      },
+      "required": ["ownerId", "category", "limitAmount", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "Owner-only user profile and monthly budget settings."
+    },
+    "/users/{userId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Expenses owned by the authenticated user."
+    },
+    "/users/{userId}/categoryBudgets/{categoryId}": {
+      "schema": { "$ref": "#/entities/CategoryBudget" },
+      "description": "Per-category monthly budget caps owned by the authenticated user."
+    }
+  }
+}

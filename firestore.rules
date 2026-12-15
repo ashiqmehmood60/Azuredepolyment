@@ -1,0 +1,271 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Primitive Helpers
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCurrency(currency) {
+      return currency in ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'JPY', 'INR'];
+    }
+
+    function isValidCategory(category) {
+      return category in [
+        'Housing',
+        'Food & Dining',
+        'Transport',
+        'Utilities',
+        'Healthcare',
+        'Entertainment',
+        'Shopping',
+        'Subscriptions',
+        'Other'
+      ];
+    }
+
+    function isValidPaymentMethod(method) {
+      return method in ['Card', 'Cash', 'Bank Transfer', 'Digital Wallet'];
+    }
+
+    // Validation Blueprint: UserSettings
+    function isValidUserSettings(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'displayName',
+          'email',
+          'currency',
+          'monthlyBudget',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'displayName',
+          'email',
+          'currency',
+          'monthlyBudget',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.ownerId is string &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        isValidId(data.ownerId) &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 100 &&
+        data.email is string &&
+        data.email.size() >= 3 &&
+        data.email.size() <= 200 &&
+        data.currency is string &&
+        isValidCurrency(data.currency) &&
+        (data.monthlyBudget is int || data.monthlyBudget is float) &&
+        data.monthlyBudget > 0 &&
+        data.monthlyBudget <= 10000000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: Expense
+    function isValidExpense(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'title',
+          'amount',
+          'category',
+          'date',
+          'paymentMethod',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'title',
+          'amount',
+          'category',
+          'date',
+          'paymentMethod',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.ownerId is string &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        isValidId(data.ownerId) &&
+        data.title is string &&
+        data.title.size() >= 1 &&
+        data.title.size() <= 120 &&
+        (data.amount is int || data.amount is float) &&
+        data.amount > 0 &&
+        data.amount <= 10000000 &&
+        data.category is string &&
+        isValidCategory(data.category) &&
+        data.date is string &&
+        data.date.size() == 10 &&
+        data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.paymentMethod is string &&
+        isValidPaymentMethod(data.paymentMethod) &&
+        data.notes is string &&
+        data.notes.size() <= 300 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: CategoryBudget
+    function isValidCategoryBudget(data, userId) {
+      return data.keys().hasAll(['ownerId', 'category', 'limitAmount', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'category', 'limitAmount', 'updatedAt']) &&
+        data.ownerId is string &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        isValidId(data.ownerId) &&
+        data.category is string &&
+        isValidCategory(data.category) &&
+        (data.limitAmount is int || data.limitAmount is float) &&
+        data.limitAmount > 0 &&
+        data.limitAmount <= 10000000 &&
+        data.updatedAt is timestamp;
+    }
+
+    // User Settings (PII Isolated to Owner Only)
+    match /users/{userId} {
+      allow get: if isOwner(userId) &&
+        isValidId(userId) &&
+        (resource == null || existing().ownerId == request.auth.uid);
+      allow list: if false;
+      allow create: if isVerifiedOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserSettings(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserSettings(incoming(), userId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['currency', 'monthlyBudget', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt'])
+        );
+      allow delete: if false;
+
+      // Expenses Subcollection (Master Gate checks parent /users/{userId})
+      match /expenses/{expenseId} {
+        allow get: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(expenseId) &&
+          (resource == null || existing().ownerId == request.auth.uid) &&
+          get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+
+        allow list: if isOwner(userId) &&
+          isValidId(userId) &&
+          resource.data.ownerId == request.auth.uid &&
+          get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(expenseId) &&
+          isValidExpense(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(expenseId) &&
+          isValidExpense(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title',
+            'amount',
+            'category',
+            'date',
+            'paymentMethod',
+            'notes',
+            'updatedAt'
+          ]) &&
+          get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+
+        allow delete: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(expenseId) &&
+          existing().ownerId == request.auth.uid &&
+          get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+      }
+
+      // Category Budgets Subcollection (Master Gate checks parent /users/{userId})
+      match /categoryBudgets/{categoryId} {
+        allow get: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(categoryId) &&
+          (resource == null || existing().ownerId == request.auth.uid) &&
+          get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+
+        allow list: if isOwner(userId) &&
+          isValidId(userId) &&
+          resource.data.ownerId == request.auth.uid &&
+          get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(categoryId) &&
+          isValidCategoryBudget(incoming(), userId) &&
+          incoming().updatedAt == request.time &&
+          get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(categoryId) &&
+          isValidCategoryBudget(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().category == existing().category &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['limitAmount', 'updatedAt']) &&
+          get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+
+        allow delete: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(categoryId) &&
+          existing().ownerId == request.auth.uid &&
+          get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+      }
+    }
+  }
+}
